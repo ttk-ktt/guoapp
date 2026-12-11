@@ -54,9 +54,10 @@ type nativeMemoryCoverCall struct {
 }
 
 var (
-	coverAESBlock, _ = aes.NewCipher([]byte("f5d965df75336270"))
-	coverAESIV       = []byte("97b60394abc2fbe1")
-	coverXORKey      = []byte("2019ysapp7527")
+	coverAESBlock, _    = aes.NewCipher([]byte("f5d965df75336270"))
+	coverAESIV          = []byte("97b60394abc2fbe1")
+	coverAESECBBlock, _ = aes.NewCipher([]byte("525202f9149e061d"))
+	coverXORKey         = []byte("2019ysapp7527")
 )
 
 type nativeCoverCache struct {
@@ -817,6 +818,9 @@ func nativeDecodeCover(data []byte) []byte {
 			}
 		}
 	}
+	if image, ok := nativeDecodeAESECBCover(data); ok {
+		return image
+	}
 	var xorProbe [100]byte
 	xorLen := min(len(xorProbe), len(data))
 	for index := 0; index < xorLen; index++ {
@@ -832,6 +836,29 @@ func nativeDecodeCover(data []byte) []byte {
 		return image
 	}
 	return data
+}
+
+func nativeDecodeAESECBCover(data []byte) ([]byte, bool) {
+	if coverAESECBBlock == nil || len(data) == 0 || len(data)%aes.BlockSize != 0 {
+		return nil, false
+	}
+	var probeBuf [256]byte
+	probeLen := min(len(probeBuf), len(data))
+	for offset := 0; offset < probeLen; offset += aes.BlockSize {
+		coverAESECBBlock.Decrypt(probeBuf[offset:offset+aes.BlockSize], data[offset:offset+aes.BlockSize])
+	}
+	if !nativeIsCoverImage(probeBuf[:probeLen]) {
+		return nil, false
+	}
+	if len(data) == probeLen {
+		return append([]byte(nil), probeBuf[:probeLen]...), true
+	}
+	plain := make([]byte, len(data))
+	copy(plain[:probeLen], probeBuf[:probeLen])
+	for offset := probeLen; offset < len(data); offset += aes.BlockSize {
+		coverAESECBBlock.Decrypt(plain[offset:offset+aes.BlockSize], data[offset:offset+aes.BlockSize])
+	}
+	return plain, true
 }
 
 func nativeDecodeSingleByteXORCover(data []byte) ([]byte, bool) {
